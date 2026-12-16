@@ -96,6 +96,7 @@ function countries(raw) {
 
 /* ---------- 3. Renderers ---------- */
 const nav = [];
+let CFG = {};
 function band(id, title, inner, cls = '') {
   if (title) nav.push([id, title]);
   return `<section class="band ${cls}" id="${id}"><div class="wrap">${title ? `<h2>${esc(title)}</h2>` : ''}${inner}</div></section>`;
@@ -128,14 +129,21 @@ function renderTimeline(title, body) {
       start: new Date(sy, s, 1), end: new Date(ey, e + 1, 0), note: (period.match(/\((.*)\)/) || [])[1] };
   }).filter(Boolean);
   if (!rows.length) return `<div class="prose">${md(body)}</div>`;
-  const t0 = new Date(Math.min(...rows.map(r => r.start))), t1 = new Date(Math.max(...rows.map(r => r.end)));
+  const endCfg = /^\d{4}-\d{2}$/.test(CFG.timelineEnd || '') ? CFG.timelineEnd : '2029-12';
+  const cfgEnd = new Date(+endCfg.slice(0, 4), +endCfg.slice(5, 7), 0);
+  const t0 = new Date(Math.min(...rows.map(r => r.start))), t1 = new Date(Math.max(cfgEnd, ...rows.map(r => r.end)));
   const months = []; for (let d = new Date(t0); d <= t1; d.setMonth(d.getMonth() + 1)) months.push(new Date(d));
   const span = t1 - t0, pct = d => ((d - t0) / span * 100).toFixed(2), now = new Date();
-  const head = `<div class="g-head"><div class="g-label">Phase</div><div class="g-months" style="grid-template-columns:repeat(${months.length},1fr)">${months.map(d => `<span>${d.toLocaleString('en', { month: 'short' })}${d.getMonth() === 0 || d === months[0] ? ' ' + String(d.getFullYear()).slice(2) : ''}</span>`).join('')}</div></div>`;
+  const years = []; for (let y = t0.getFullYear(); y <= t1.getFullYear(); y++) years.push(y);
+  const yStart = y => new Date(Math.max(t0, new Date(y, 0, 1))), yEnd = y => new Date(Math.min(t1, new Date(y + 1, 0, 1)));
+  const yearLines = years.slice(1).map(y => `<i class="g-year" style="left:${pct(new Date(y, 0, 1))}%"></i>`).join('');
+  const head = `<div class="g-head"><div class="g-label">Phase</div><div class="g-axis">
+    <div class="g-years">${years.map(y => `<span style="left:${pct(yStart(y))}%;width:${(pct(yEnd(y)) - pct(yStart(y))).toFixed(2)}%">${y}</span>`).join('')}</div>
+    <div class="g-months" style="grid-template-columns:repeat(${months.length},1fr)">${months.map(d => `<span>${d.toLocaleString('en', { month: 'narrow' })}</span>`).join('')}</div>${yearLines}</div></div>`;
   const body2 = rows.map(r => {
     const st = now > r.end ? 'done' : now >= r.start ? 'ongoing' : 'upcoming';
     const pills = `<span class="pill ${st}">${st}</span>${r.help ? '<span class="pill help">coordinator wanted</span>' : ''}`;
-    return `<div class="g-row ${st}"><div class="g-label">${esc(r.label)}${pills}<small>${esc(r.period.split('(')[0].trim())}${r.note ? ' · ' + esc(r.note) : ''}</small></div><div class="g-track">${now >= t0 && now <= t1 ? `<i class="g-today" style="left:${pct(now)}%" title="Today"></i>` : ''}<i class="g-bar" style="left:${pct(r.start)}%;width:${(pct(r.end) - pct(r.start)).toFixed(2)}%"></i></div></div>`;
+    return `<div class="g-row ${st}"><div class="g-label">${esc(r.label)}${pills}<small>${esc(r.period.split('(')[0].trim())}${r.note ? ' · ' + esc(r.note) : ''}</small></div><div class="g-track">${yearLines}${now >= t0 && now <= t1 ? `<i class="g-today" style="left:${pct(now)}%" title="Today"></i>` : ''}<i class="g-bar" style="left:${pct(r.start)}%;width:${(pct(r.end) - pct(r.start)).toFixed(2)}%"></i></div></div>`;
   }).join('');
   return `<p class="muted">${esc(title)} · red line = today</p><div class="gantt">${head}${body2}</div>`;
 }
@@ -177,7 +185,10 @@ function renderTaskforces(body, members) {
   return `<div class="cards">${split(body, 2).filter(s => s.title).map(s => {
     const f = fields(s.body), key = s.title.toLowerCase().slice(0, 6);
     const n = Object.entries(members.taskforces || {}).filter(([t]) => t.toLowerCase().startsWith(key)).reduce((a, [, v]) => a + v, 0);
-    return `<article class="card"><h3>${esc(s.title)}${n ? `<small>${n} members</small>` : ''}</h3><dl class="kv">${f.kv.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${md(unesc(v)).replace(/<\/?p>/g, '')}</dd>`).join('')}</dl>${f.rest ? `<div class="prose">${md(f.rest)}</div>` : ''}</article>`;
+    const main = f.kv.find(([k]) => /goal|aim|objective/i.test(k)) || f.kv[0];
+    const rest = f.kv.filter(x => x !== main);
+    const more = rest.length || f.rest ? `<details class="more"><summary>Details</summary><dl class="kv">${rest.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${md(unesc(v)).replace(/<\/?p>/g, '')}</dd>`).join('')}</dl>${f.rest ? `<div class="prose">${md(f.rest)}</div>` : ''}</details>` : '';
+    return `<article class="card tf"><h3>${esc(s.title)}${n ? `<small>${n} members</small>` : ''}</h3>${main ? `<p class="goal">${md(unesc(main[1])).replace(/<\/?p>/g, '')}</p>` : ''}${more}</article>`;
   }).join('')}</div>`;
 }
 
@@ -254,6 +265,7 @@ async function main() {
     fetch(STATS_URL).then(r => r.json()).catch(() => ({ people: 0, countries: {}, taskforces: {} })),
     fetch(MEMBERS_URL).then(r => r.ok ? r.json() : []).catch(() => [])
   ]);
+  CFG = cfg;
   const text = clean(raw), secs = split(text, 1).filter(s => s.title);
   const hidden = (cfg.hideSections || []).map(s => s.toLowerCase());
   const aStart = (cfg.archiveStart || 'ARCHIVES').toLowerCase(), aEnd = (cfg.archiveEnd || 'INFORMATION LOG').toLowerCase();
