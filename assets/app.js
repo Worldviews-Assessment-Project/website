@@ -131,7 +131,9 @@ function renderTimeline(title, body) {
   if (!rows.length) return `<div class="prose">${md(body)}</div>`;
   const endCfg = /^\d{4}-\d{2}$/.test(CFG.timelineEnd || '') ? CFG.timelineEnd : '2029-12';
   const cfgEnd = new Date(+endCfg.slice(0, 4), +endCfg.slice(5, 7), 0);
-  const t0 = new Date(Math.min(...rows.map(r => r.start))), t1 = new Date(Math.max(cfgEnd, ...rows.map(r => r.end)));
+  const startCfg = /^\d{4}-\d{2}$/.test(CFG.timelineStart || '') ? CFG.timelineStart : '';
+  const cfgStart = startCfg ? new Date(+startCfg.slice(0, 4), +startCfg.slice(5, 7) - 1, 1) : null;
+  const t0 = new Date(Math.min(...(cfgStart ? [cfgStart] : []), ...rows.map(r => r.start))), t1 = new Date(Math.max(cfgEnd, ...rows.map(r => r.end)));
   const months = []; for (let d = new Date(t0); d <= t1; d.setMonth(d.getMonth() + 1)) months.push(new Date(d));
   const span = t1 - t0, pct = d => ((d - t0) / span * 100).toFixed(2), now = new Date();
   const years = []; for (let y = t0.getFullYear(); y <= t1.getFullYear(); y++) years.push(y);
